@@ -48,13 +48,13 @@ button:disabled{opacity:.45;cursor:default}
 <details class="rules"><summary>How to play (English)</summary><ul>
 <li>Pick question types and an era, then a mode. You have 10 seconds per question.</li>
 <li>Infinite: no lives, press End game to see your score. Challenge: 3 lives; a wrong answer or time-out costs 1.</li>
-<li>Correct = 1 point × combo (up to x5). Mystery picture gives 3, 2 or 1 points: faster is better.</li>
+<li>Correct answers earn 3 points in the first 3.3 seconds, 2 in the first 6.7 seconds, or 1 after that, multiplied by your combo (up to x5).</li>
 <li>Helpers, 3 each per game: 50:50, Skip, Reveal (Mystery picture only).</li>
 </ul></details>
 <details class="rules"><summary>กติกา (ภาษาไทย)</summary><ul>
 <li>เลือกประเภทคำถามและยุคการ์ด แล้วเลือกโหมด มีเวลาตอบข้อละ 10 วินาที</li>
 <li>Infinite: ไม่จำกัดชีวิต กด End game เพื่อดูคะแนน / Challenge: มี 3 ชีวิต ตอบผิดหรือหมดเวลาเสีย 1 ชีวิต</li>
-<li>ตอบถูกได้ 1 แต้ม คูณคอมโบ (สูงสุด x5) ภาพปริศนาได้ 3, 2 หรือ 1 แต้ม ยิ่งเร็วยิ่งได้มาก</li>
+<li>ตอบถูกได้ 3 แต้มถ้าตอบใน 3.3 วินาทีแรก, 2 แต้มใน 6.7 วินาทีแรก หรือ 1 แต้มหลังจากนั้น คูณคอมโบสูงสุด x5</li>
 <li>ตัวช่วยอย่างละ 3 ครั้งต่อเกม: 50:50, Skip (ข้ามข้อ), Reveal (เปิดภาพ เฉพาะภาพปริศนา)</li>
 </ul></details>
 <label>Player name<br><input id="player" type="text" maxlength="16" placeholder="Trainer" autocomplete="off"></label>
@@ -115,6 +115,7 @@ const json = async path => {
 let album = load("album", []).filter(a => a && a.id && a.image), sound = true, audio;
 let mode, types, round = 0, lives, score, hits, asked, combo, streak, peak, help, timers = [], tick;
 let apiUnavailable = false;
+let questionStartedAt = 0;
 
 const inlineCard = (id, name, illustrator, color, emoji) => ({
   id, name, illustrator, category: "Pokemon",
@@ -191,7 +192,6 @@ function count() { $("show").textContent = `Collection (${album.length})`; }
 
 async function play() {
   const my = ++round, type = pick(types), key = type === "illustrator" ? "illustrator" : "name";
-  let worth = 1;
   stop(); status(); helpers(false);
   $("choices").textContent = "";
   $("next").disabled = true;
@@ -219,14 +219,18 @@ async function play() {
         try { options.add((await getCard()).name); } catch (e) {}
       }
     }
-    while (options.size < 4) options.add(answer);
+    for (const distractor of shuffle(fallbackCards.map(card => card[key]))) {
+      if (options.size === 4) break;
+      options.add(distractor);
+    }
     if (my !== round) return;
 
     for (const text of shuffle([...options])) {
       const b = document.createElement("button");
       b.textContent = text;
+      b.disabled = true;
       if (text === answer) b.dataset.ok = 1;
-      b.onclick = () => answered(b, card, worth);
+      b.onclick = () => answered(b, card);
       $("choices").append(b);
     }
     $("img").onerror = () => { if (my === round) play(); };
@@ -234,17 +238,18 @@ async function play() {
       if (my !== round) return;
       $("img").style.visibility = "";
       $("msg").textContent = key === "name" ? "What is this card?" : "Who drew this card?";
+      questionStartedAt = Date.now();
+      for (const button of $("choices").children) button.disabled = false;
       helpers(true, type);
       if (type === "puzzle") {
-        worth = 3;
-        timers.push(setTimeout(() => { if (my === round) { $("img").style.filter = "blur(9px)"; worth = 2; } }, 3000));
-        timers.push(setTimeout(() => { if (my === round) { $("img").style.filter = "blur(3px)"; worth = 1; } }, 6000));
+        timers.push(setTimeout(() => { if (my === round) $("img").style.filter = "blur(9px)"; }, 3000));
+        timers.push(setTimeout(() => { if (my === round) $("img").style.filter = "blur(3px)"; }, 6000));
       }
       const end = Date.now() + 10000;
       tick = setInterval(() => {
         const left = end - Date.now();
         $("bar").style.width = Math.max(0, left / 100) + "%";
-        if (left <= 0) answered(null, card, 0);
+        if (left <= 0) answered(null, card);
       }, 100);
     };
     if (type === "puzzle") $("img").style.filter = "blur(18px)";
@@ -257,14 +262,23 @@ async function play() {
   }
 }
 
-function answered(button, card, worth) {
+function speedPoints(elapsed) {
+  if (elapsed <= 3333) return 3;
+  if (elapsed <= 6666) return 2;
+  return 1;
+}
+
+function answered(button, card) {
   stop();
   const right = !!button?.dataset.ok;
   asked++;
   combo = right ? combo + 1 : 0;
   streak = combo;
   peak = Math.max(peak, streak);
-  if (right) { hits++; score += worth * Math.min(combo, 5); }
+  const basePoints = right ? speedPoints(Date.now() - questionStartedAt) : 0;
+  const multiplier = Math.min(combo, 5);
+  const earned = basePoints * multiplier;
+  if (right) { hits++; score += earned; }
   else if (mode === "ch") lives--;
   for (const b of $("choices").children) {
     b.disabled = true;
@@ -274,7 +288,7 @@ function answered(button, card, worth) {
   if (button && !right) button.className = "no";
   $("img").style.filter = "";
   $("frame").className = "";
-  $("msg").textContent = `${right ? "Correct!" : button ? "Not quite." : "Time’s up!"}\n${card.name} by ${card.illustrator}`;
+  $("msg").textContent = `${right ? `Correct! +${earned} (${basePoints} × x${multiplier})` : button ? "Not quite." : "Time’s up!"}\n${card.name} by ${card.illustrator}`;
   helpers(false);
   status();
   $("next").disabled = false;
@@ -309,7 +323,7 @@ async function leaderboard(name, points) {
   const box = $("board"), run = round;
   box.textContent = "";
   if (mode !== "ch") return;
-  if (!SB_URL || !SB_KEY) { box.textContent = "🏆 Leaderboard: coming soon"; return; }
+  if (!SB_URL || !SB_KEY) { box.textContent = "🏆 Online leaderboard not configured yet. See SUPABASE_SETUP.md."; return; }
   box.textContent = "Loading leaderboard…";
   const url = SB_URL + "/rest/v1/scores", headers = { apikey: SB_KEY, "Content-Type": "application/json" };
   try {
