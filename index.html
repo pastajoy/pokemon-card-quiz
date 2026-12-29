@@ -56,6 +56,7 @@ dialog.card-zoom-dialog::backdrop{background:rgba(24,16,15,.82);backdrop-filter:
 #zoomImage{display:block;width:auto;max-width:100%;height:min(68dvh,620px);margin:0 auto 10px;object-fit:contain;background:#fffaf0;border:3px solid #553d38;border-radius:5px}
 #zoomTitle{margin:8px 0 2px;font-size:1.15rem}
 #zoomIllustrator{margin:0;font-size:.86rem}
+#zoomSetDetails{margin:4px 0 0;font-size:.78rem}
 #zoomClose{width:100%;margin-top:12px;background:var(--coral);color:#fffaf0;border-color:#783e3c}
 #album{margin:0;padding:13px;background:#a94c49;border:5px solid #553d38;border-radius:12px;color:#fffaf0;box-shadow:6px 6px 0 rgba(61,38,35,.3)}
 .binder-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
@@ -143,6 +144,7 @@ button.binder-slot{width:100%;color:inherit;font:inherit;text-align:left;cursor:
 <img id="zoomImage" alt="">
 <h2 id="zoomTitle"></h2>
 <p id="zoomIllustrator"></p>
+<p id="zoomSetDetails" aria-live="polite"></p>
 <button id="zoomClose" type="button">Close</button>
 </dialog>
 </main>
@@ -178,6 +180,7 @@ let homeBoardRequest = 0;
 let activeCard = null;
 let albumPage = 0;
 let illustratorLookupFailed = false;
+let zoomRequest = 0;
 let scoreDecision = "pending";
 const ALBUM_PAGE_SIZE = 9;
 
@@ -372,7 +375,14 @@ function answered(button, card, type) {
   beep(right ? [523, 659, 1047] : [220, 147]);
   $("device").classList.remove("hit"); void $("device").offsetWidth; $("device").classList.add("hit");
   if (right && !album.some(a => a.id === card.id)) {
-    album.push({ id: card.id, name: card.name, illustrator: card.illustrator, image: card.image });
+    album.push({
+      id: card.id,
+      name: card.name,
+      illustrator: card.illustrator,
+      setName: card.set?.name,
+      releaseDate: card.set?.releaseDate,
+      image: card.image
+    });
     albumPage = Math.floor((album.length - 1) / ALBUM_PAGE_SIZE);
     save("album", album); count(); drawAlbum();
   }
@@ -572,13 +582,65 @@ function drawAlbum() {
 }
 
 function openCardZoom(card) {
+  const request = ++zoomRequest;
   const image = $("zoomImage");
   image.src = cardImage(card, "high");
   image.alt = card.name;
   $("zoomTitle").textContent = card.name;
   $("zoomIllustrator").textContent = card.illustrator ? `Illustrated by ${card.illustrator}` : "";
+  $("zoomSetDetails").textContent = "Loading set details…";
   $("cardZoomDialog").showModal();
   $("zoomClose").focus();
+  loadZoomSetDetails(card, request);
+}
+
+function setDetailsText(setName, releaseDate) {
+  const year = String(releaseDate || "").match(/\b(?:19|20)\d{2}\b/)?.[0];
+  if (setName && year) return `Set: ${setName} · ${year}`;
+  if (setName) return `Set: ${setName} · Year unavailable`;
+  if (year) return `Year: ${year} · Set name unavailable`;
+  return "Set and release year unavailable.";
+}
+
+async function loadZoomSetDetails(card, request) {
+  if (card.id.startsWith("fallback-")) {
+    if (request === zoomRequest) $("zoomSetDetails").textContent = "Sample card · no official set information";
+    return;
+  }
+  const cachedSetName = card.setName || "";
+  const cachedReleaseDate = card.releaseDate || "";
+  try {
+    let details;
+    if (cachedSetName && cachedReleaseDate) {
+      details = { set: { name: cachedSetName, releaseDate: cachedReleaseDate } };
+    } else {
+      details = await json("/cards/" + encodeURIComponent(card.id));
+      let set = details.set;
+      const setId = typeof set === "string" ? set : set?.id;
+      if (setId && (!set?.name || !set?.releaseDate)) {
+        set = await json("/sets/" + encodeURIComponent(setId));
+      }
+      details = { set };
+    }
+
+    const set = details.set;
+    const setName = (typeof set === "object" && set?.name) || cachedSetName;
+    const releaseDate = (typeof set === "object" && set?.releaseDate) || cachedReleaseDate;
+    if (request !== zoomRequest || !$("cardZoomDialog").open) return;
+    $("zoomSetDetails").textContent = setDetailsText(setName, releaseDate);
+
+    const savedCard = album.find(item => item.id === card.id);
+    if (savedCard && (setName || releaseDate)) {
+      if (setName) savedCard.setName = setName;
+      if (releaseDate) savedCard.releaseDate = releaseDate;
+      save("album", album);
+    }
+  } catch (e) {
+    if (request !== zoomRequest || !$("cardZoomDialog").open) return;
+    $("zoomSetDetails").textContent = cachedSetName || cachedReleaseDate
+      ? setDetailsText(cachedSetName, cachedReleaseDate)
+      : "Set details unavailable. Check your internet connection.";
+  }
 }
 
 async function fillMissingIllustrators() {
@@ -645,6 +707,7 @@ $("albumDialog").addEventListener("click", event => {
 });
 $("albumClose").onclick = () => $("albumDialog").close();
 $("zoomClose").onclick = () => $("cardZoomDialog").close();
+$("cardZoomDialog").addEventListener("close", () => { zoomRequest++; });
 $("cardZoomDialog").addEventListener("click", event => {
   if (event.target === $("cardZoomDialog")) $("cardZoomDialog").close();
 });
