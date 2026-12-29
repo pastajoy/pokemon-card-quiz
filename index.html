@@ -39,8 +39,8 @@ button:disabled{opacity:.45;cursor:default}
 .binder-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .binder-slot{min-width:0;min-height:175px;padding:5px;background:#6f332f;border:2px solid #d5ab72;border-radius:8px;display:flex;flex-direction:column;justify-content:space-between}
 .binder-slot img{display:block;width:100%;aspect-ratio:63/88;object-fit:contain;background:#fffaf7;border-radius:4px}
-.binder-slot-name{display:block;margin-top:4px;font-size:.68rem;line-height:1.2;overflow-wrap:anywhere}
-.binder-slot small{display:block;font-size:.58rem;line-height:1.2;overflow-wrap:anywhere}
+.binder-slot-name{display:block;margin-top:4px;font-size:.72rem;line-height:1.2;overflow-wrap:anywhere}
+.binder-slot small{display:block;font-size:.62rem;line-height:1.2;overflow-wrap:anywhere}
 .binder-slot.empty{align-items:center;justify-content:center;border-style:dashed;color:#f1d8b5;font-size:.68rem}
 #albumPage{align-self:center;white-space:nowrap;font-size:.8rem}
 </style>
@@ -136,6 +136,7 @@ let totalResponseMs = 0, comboBonusTotal = 0;
 let homeBoardRequest = 0;
 let activeCard = null;
 let albumPage = 0;
+let illustratorLookupFailed = false;
 const ALBUM_PAGE_SIZE = 9;
 
 const inlineCard = (id, name, illustrator, color, emoji) => ({
@@ -463,13 +464,42 @@ function drawAlbum() {
     name.className = "binder-slot-name";
     name.textContent = card.name;
     const illustrator = document.createElement("small");
-    illustrator.textContent = card.illustrator ? `by ${card.illustrator}` : "Pokémon card";
+    illustrator.textContent = card.illustrator
+      ? `by ${card.illustrator}`
+      : illustratorLookupFailed ? "Artist unavailable" : "Loading artist…";
     slot.append(img, name, illustrator);
     return slot;
   });
   $("albumGrid").replaceChildren(...slots);
   $("albumPrev").disabled = albumPage === 0;
   $("albumNext").disabled = albumPage >= pageCount - 1;
+}
+
+async function fillMissingIllustrators() {
+  let changed = false;
+  for (const card of album) {
+    if (card.illustrator) continue;
+    const fallback = fallbackCards.find(item => item.id === card.id);
+    if (fallback) {
+      card.illustrator = fallback.illustrator;
+      changed = true;
+      continue;
+    }
+    try {
+      const details = await json("/cards/" + encodeURIComponent(card.id));
+      if (details.illustrator) {
+        card.illustrator = details.illustrator;
+        changed = true;
+      } else {
+        card.illustrator = "Not listed";
+        changed = true;
+      }
+    } catch (e) {
+      illustratorLookupFailed = true;
+    }
+  }
+  if (changed) save("album", album);
+  if (!$("album").hidden) drawAlbum();
 }
 
 $("player").value = load("player", "");
@@ -513,6 +543,7 @@ $("copy").onclick = async () => {
   } catch (e) { $("copy").textContent = "Copy failed, take a screenshot"; }
 };
 count(); drawAlbum();
+fillMissingIllustrators();
 </script>
 </body>
 </html>
