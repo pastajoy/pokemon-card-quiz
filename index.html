@@ -97,6 +97,11 @@ dialog.binder-dialog::backdrop{background:rgba(16,8,7,.72);backdrop-filter:blur(
 <div id="result" class="panel" hidden>
 <h2 id="title"></h2>
 <p id="summary"></p>
+<p id="submitPrompt" hidden></p>
+<div id="scoreActions" class="row" hidden>
+<button id="submitScore" class="go" type="button">Submit score</button>
+<button id="discardScore" type="button">Discard score</button>
+</div>
 <div id="board"></div>
 <button id="copy" class="wide"></button>
 <button id="again" class="wide go">Play again</button>
@@ -142,6 +147,7 @@ let homeBoardRequest = 0;
 let activeCard = null;
 let albumPage = 0;
 let illustratorLookupFailed = false;
+let scoreDecision = "pending";
 const ALBUM_PAGE_SIZE = 9;
 
 const inlineCard = (id, name, illustrator, color, emoji) => ({
@@ -376,8 +382,18 @@ function finish() {
   $("title").textContent = mode === "ch" ? "GAME OVER" : "RESULT";
   $("summary").textContent = `Player: ${$("player").value.trim() || "Trainer"}\n${mode === "ch" ? "Challenge" : "Infinite"} Mode\nScore ${score}\nCorrect ${hits} / ${asked}\nAccuracy ${accuracy}%\nAverage response ${averageResponse}\nBest combo ${peak}\nCombo bonus points ${comboBonusTotal}\nHigh score ${best}\n${new Date().toLocaleDateString("en-GB")}`;
   $("copy").textContent = "Copy result";
+  $("board").textContent = "";
+  $("scoreActions").hidden = mode !== "ch";
+  $("submitPrompt").hidden = mode !== "ch";
+  if (mode === "ch") {
+    scoreDecision = "pending";
+    $("submitPrompt").textContent = "Submit this score to the online leaderboard, or discard it?";
+    $("submitScore").disabled = score <= 0 || !SB_URL || !SB_KEY;
+    $("discardScore").disabled = false;
+    if (!SB_URL || !SB_KEY) $("board").textContent = "🏆 Online leaderboard not configured yet. See SUPABASE_SETUP.md.";
+    else if (score <= 0) $("board").textContent = "Scores must be greater than 0 to submit.";
+  }
   screen("result");
-  leaderboard($("player").value.trim() || "Trainer", score);
 }
 async function fetchScores() {
   const url = SB_URL + "/rest/v1/scores?select=name,score&order=score.desc,created_at.asc&limit=10";
@@ -403,23 +419,56 @@ function renderScores(box, rows) {
   }
   box.replaceChildren(title, list);
 }
-async function leaderboard(name, points) {
-  const box = $("board"), run = round;
-  box.textContent = "";
-  if (mode !== "ch") return;
-  if (!SB_URL || !SB_KEY) { box.textContent = "🏆 Online leaderboard not configured yet. See SUPABASE_SETUP.md."; return; }
-  box.textContent = "Loading leaderboard…";
-  const url = SB_URL + "/rest/v1/scores", headers = { apikey: SB_KEY, "Content-Type": "application/json" };
+async function submitScore() {
+  if (mode !== "ch" || scoreDecision !== "pending" || score <= 0 || !SB_URL || !SB_KEY) return;
+  scoreDecision = "submitting";
+  $("submitScore").disabled = true;
+  $("discardScore").disabled = true;
+  $("submitPrompt").textContent = "Submitting score…";
+  $("board").textContent = "";
   try {
-    if (points > 0) {
-      const sent = await fetch(url, { method: "POST", headers, body: JSON.stringify({ name, score: points }) });
-      if (!sent.ok) throw new Error(sent.status);
-    }
+    const sent = await fetch(SB_URL + "/rest/v1/scores", {
+      method: "POST",
+      headers: { apikey: SB_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: $("player").value.trim() || "Trainer", score })
+    });
+    if (!sent.ok) throw new Error(sent.status);
+    scoreDecision = "submitted";
+    $("submitPrompt").textContent = "Score submitted! Loading leaderboard…";
+    $("discardScore").disabled = true;
     const rows = await fetchScores();
-    if (run !== round) return;
-    renderScores(box, rows);
+    renderScores($("board"), rows);
   } catch (e) {
-    if (run === round) box.textContent = "Leaderboard unavailable.";
+    if (scoreDecision === "submitting") {
+      scoreDecision = "pending";
+      $("submitPrompt").textContent = "Couldn’t submit the score. You can try again or discard it.";
+      $("submitScore").disabled = false;
+      $("discardScore").disabled = false;
+      $("board").textContent = "Submission failed. Check your connection and Supabase setup.";
+    } else {
+      $("submitPrompt").textContent = "Score submitted, but the leaderboard couldn’t be loaded.";
+      $("board").textContent = "Your score was submitted. Open the leaderboard from the home screen to try loading it again.";
+    }
+  }
+}
+async function discardScore() {
+  if (mode !== "ch" || scoreDecision !== "pending") return;
+  scoreDecision = "discarded";
+  $("submitScore").disabled = true;
+  $("discardScore").disabled = true;
+  $("submitPrompt").textContent = "Score discarded. It won’t be submitted. Loading leaderboard…";
+  $("board").textContent = "";
+  if (!SB_URL || !SB_KEY) {
+    $("submitPrompt").textContent = "Score discarded. It wasn’t submitted.";
+    $("board").textContent = "🏆 Online leaderboard not configured yet. See SUPABASE_SETUP.md.";
+    return;
+  }
+  try {
+    const rows = await fetchScores();
+    renderScores($("board"), rows);
+  } catch (e) {
+    $("submitPrompt").textContent = "Score discarded. It wasn’t submitted.";
+    $("board").textContent = "Leaderboard unavailable.";
   }
 }
 async function toggleHomeLeaderboard() {
@@ -520,6 +569,8 @@ $("player").oninput = () => save("player", $("player").value);
 $("inf").onclick = () => start("inf");
 $("ch").onclick = () => start("ch");
 $("homeBoardToggle").onclick = toggleHomeLeaderboard;
+$("submitScore").onclick = submitScore;
+$("discardScore").onclick = discardScore;
 $("next").onclick = () => { if (mode === "ch" && !lives) finish(); else play(); };
 $("end").onclick = finish;
 $("again").onclick = () => screen("setup");
