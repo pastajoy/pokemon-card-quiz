@@ -49,12 +49,14 @@ button:disabled{opacity:.45;cursor:default}
 <li>Pick question types and an era, then a mode. You have 10 seconds per question.</li>
 <li>Infinite: no lives, press End game to see your score. Challenge: 3 lives; a wrong answer or time-out costs 1.</li>
 <li>Correct answers earn 3 points in the first 3.3 seconds, 2 in the first 6.7 seconds, or 1 after that, multiplied by your combo (up to x5).</li>
+<li>Every 5 consecutive correct answers also earns a +5 point combo bonus.</li>
 <li>Helpers, 3 each per game: 50:50, Skip (shows the answer), Reveal (Mystery picture only).</li>
 </ul></details>
 <details class="rules"><summary>กติกา (ภาษาไทย)</summary><ul>
 <li>เลือกประเภทคำถามและยุคการ์ด แล้วเลือกโหมด มีเวลาตอบข้อละ 10 วินาที</li>
 <li>Infinite: ไม่จำกัดชีวิต กด End game เพื่อดูคะแนน / Challenge: มี 3 ชีวิต ตอบผิดหรือหมดเวลาเสีย 1 ชีวิต</li>
 <li>ตอบถูกได้ 3 แต้มถ้าตอบใน 3.3 วินาทีแรก, 2 แต้มใน 6.7 วินาทีแรก หรือ 1 แต้มหลังจากนั้น คูณคอมโบสูงสุด x5</li>
+<li>ตอบถูกติดต่อกันครบทุก 5 ข้อ รับโบนัสคอมโบเพิ่ม 5 แต้ม</li>
 <li>ตัวช่วยอย่างละ 3 ครั้งต่อเกม: 50:50, Skip (ข้ามข้อพร้อมดูเฉลย), Reveal (เปิดภาพ เฉพาะภาพปริศนา)</li>
 </ul></details>
 <label>Player name<br><input id="player" type="text" maxlength="16" placeholder="Trainer" autocomplete="off"></label>
@@ -118,6 +120,7 @@ let album = load("album", []).filter(a => a && a.id && a.image), sound = true, a
 let mode, types, round = 0, lives, score, hits, asked, combo, streak, peak, help, timers = [], tick;
 let apiUnavailable = false;
 let questionStartedAt = 0;
+let totalResponseMs = 0, comboBonusTotal = 0;
 let homeBoardRequest = 0;
 let activeCard = null;
 
@@ -276,15 +279,18 @@ function speedPoints(elapsed) {
 function answered(button, card) {
   stop();
   if (button && Date.now() - questionStartedAt >= 10000) button = null;
+  const elapsed = Math.min(Math.max(0, Date.now() - questionStartedAt), 10000);
   const right = !!button?.dataset.ok;
   asked++;
+  totalResponseMs += elapsed;
   combo = right ? combo + 1 : 0;
   streak = combo;
   peak = Math.max(peak, streak);
-  const basePoints = right ? speedPoints(Date.now() - questionStartedAt) : 0;
+  const basePoints = right ? speedPoints(elapsed) : 0;
   const multiplier = Math.min(combo, 5);
-  const earned = basePoints * multiplier;
-  if (right) { hits++; score += earned; }
+  const comboBonus = right && combo % 5 === 0 ? 5 : 0;
+  const earned = basePoints * multiplier + comboBonus;
+  if (right) { hits++; score += earned; comboBonusTotal += comboBonus; }
   else if (mode === "ch") lives--;
   for (const b of $("choices").children) {
     b.disabled = true;
@@ -294,7 +300,7 @@ function answered(button, card) {
   if (button && !right) button.className = "no";
   $("img").style.filter = "";
   $("frame").className = "";
-  $("msg").textContent = `${right ? `Correct! +${earned} (${basePoints} × x${multiplier})` : button ? "Not quite." : "Time’s up!"}\n${card.name} by ${card.illustrator}`;
+  $("msg").textContent = `${right ? `Correct! +${earned} (${basePoints} × x${multiplier}${comboBonus ? ` + ${comboBonus} combo bonus` : ""})` : button ? "Not quite." : "Time’s up!"}\n${card.name} by ${card.illustrator}`;
   helpers(false);
   status();
   $("next").disabled = false;
@@ -328,7 +334,7 @@ function skipQuestion() {
 function start(m) {
   types = [...document.querySelectorAll("#setup input:checked")].map(x => x.value);
   if (!types.length) return;
-  mode = m; lives = 3; score = hits = asked = combo = streak = peak = 0;
+  mode = m; lives = 3; score = hits = asked = combo = streak = peak = totalResponseMs = comboBonusTotal = 0;
   help = { half: 3, skip: 3, peek: 3 };
   $("end").hidden = m === "ch";
   screen("game"); play();
@@ -336,9 +342,11 @@ function start(m) {
 function finish() {
   round++; stop();
   const key = "best-" + mode, best = Math.max(score, load(key, 0));
+  const accuracy = asked ? Math.round(hits / asked * 100) : 0;
+  const averageResponse = asked ? (totalResponseMs / asked / 1000).toFixed(1) + "s" : "—";
   save(key, best);
   $("title").textContent = mode === "ch" ? "GAME OVER" : "RESULT";
-  $("summary").textContent = `Player: ${$("player").value.trim() || "Trainer"}\n${mode === "ch" ? "Challenge" : "Infinite"} Mode\nScore ${score}\nCorrect ${hits} / ${asked}\nBest streak ${peak}\nHigh score ${best}\n${new Date().toLocaleDateString("en-GB")}`;
+  $("summary").textContent = `Player: ${$("player").value.trim() || "Trainer"}\n${mode === "ch" ? "Challenge" : "Infinite"} Mode\nScore ${score}\nCorrect ${hits} / ${asked}\nAccuracy ${accuracy}%\nAverage response ${averageResponse}\nBest combo ${peak}\nCombo bonus points ${comboBonusTotal}\nHigh score ${best}\n${new Date().toLocaleDateString("en-GB")}`;
   $("copy").textContent = "Copy result";
   screen("result");
   leaderboard($("player").value.trim() || "Trainer", score);
