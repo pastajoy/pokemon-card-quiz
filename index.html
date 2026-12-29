@@ -270,6 +270,7 @@ function speedPoints(elapsed) {
 
 function answered(button, card) {
   stop();
+  if (button && Date.now() - questionStartedAt >= 10000) button = null;
   const right = !!button?.dataset.ok;
   asked++;
   combo = right ? combo + 1 : 0;
