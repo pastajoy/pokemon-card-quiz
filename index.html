@@ -34,7 +34,15 @@ button:disabled{opacity:.45;cursor:default}
 #choices .no{border-color:var(--no);color:var(--no);opacity:1}
 .rules{text-align:left;margin:6px 0}.rules ul{padding-left:18px}
 #summary{white-space:pre-line;font-size:1.15rem}
-#album{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}#album img{width:100%}
+#album{margin-top:10px;padding:12px;background:#8b4239;border:6px solid #33201f;border-radius:18px;color:#fffaf7}
+.binder-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.binder-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.binder-slot{min-width:0;min-height:175px;padding:5px;background:#6f332f;border:2px solid #d5ab72;border-radius:8px;display:flex;flex-direction:column;justify-content:space-between}
+.binder-slot img{display:block;width:100%;aspect-ratio:63/88;object-fit:contain;background:#fffaf7;border-radius:4px}
+.binder-slot-name{display:block;margin-top:4px;font-size:.68rem;line-height:1.2;overflow-wrap:anywhere}
+.binder-slot small{display:block;font-size:.58rem;line-height:1.2;overflow-wrap:anywhere}
+.binder-slot.empty{align-items:center;justify-content:center;border-style:dashed;color:#f1d8b5;font-size:.68rem}
+#albumPage{align-self:center;white-space:nowrap;font-size:.8rem}
 </style>
 </head>
 <body>
@@ -91,7 +99,11 @@ button:disabled{opacity:.45;cursor:default}
 <button id="copy" class="wide"></button>
 <button id="again" class="wide go">Play again</button>
 </div>
-<div id="album" hidden></div>
+<div id="album" class="binder" hidden aria-label="Personal card binder">
+<div class="binder-heading"><strong>My Card Binder</strong><span id="albumCount"></span></div>
+<div id="albumGrid" class="binder-grid"></div>
+<div class="row"><button id="albumPrev" type="button">◀ Prev</button><span id="albumPage"></span><button id="albumNext" type="button">Next ▶</button></div>
+</div>
 </main>
 <script>
 // Optional: add a Supabase publishable key only. Never use a secret key here.
@@ -123,6 +135,8 @@ let questionStartedAt = 0;
 let totalResponseMs = 0, comboBonusTotal = 0;
 let homeBoardRequest = 0;
 let activeCard = null;
+let albumPage = 0;
+const ALBUM_PAGE_SIZE = 9;
 
 const inlineCard = (id, name, illustrator, color, emoji) => ({
   id, name, illustrator, category: "Pokemon",
@@ -308,7 +322,8 @@ function answered(button, card) {
   beep(right ? [523, 659, 1047] : [220, 147]);
   $("device").classList.remove("hit"); void $("device").offsetWidth; $("device").classList.add("hit");
   if (right && !album.some(a => a.id === card.id)) {
-    album.push({ id: card.id, name: card.name, image: card.image });
+    album.push({ id: card.id, name: card.name, illustrator: card.illustrator, image: card.image });
+    albumPage = Math.floor((album.length - 1) / ALBUM_PAGE_SIZE);
     save("album", album); count(); drawAlbum();
   }
 }
@@ -427,11 +442,34 @@ function beep(notes) {
   } catch (e) {}
 }
 function drawAlbum() {
-  $("album").replaceChildren(...album.map(a => {
+  const pageCount = Math.max(1, Math.ceil(album.length / ALBUM_PAGE_SIZE));
+  albumPage = Math.max(0, Math.min(albumPage, pageCount - 1));
+  $("albumCount").textContent = `${album.length} ${album.length === 1 ? "card" : "cards"}`;
+  $("albumPage").textContent = `Page ${albumPage + 1} / ${pageCount}`;
+  const cards = album.slice(albumPage * ALBUM_PAGE_SIZE, (albumPage + 1) * ALBUM_PAGE_SIZE);
+  const slots = Array.from({ length: ALBUM_PAGE_SIZE }, (_, index) => {
+    const slot = document.createElement("div");
+    const card = cards[index];
+    slot.className = card ? "binder-slot" : "binder-slot empty";
+    if (!card) {
+      slot.textContent = "Empty slot";
+      return slot;
+    }
     const img = new Image();
-    img.loading = "lazy"; img.src = cardImage(a, "low"); img.alt = img.title = a.name;
-    return img;
-  }));
+    img.loading = "lazy";
+    img.src = cardImage(card, "low");
+    img.alt = card.name;
+    const name = document.createElement("strong");
+    name.className = "binder-slot-name";
+    name.textContent = card.name;
+    const illustrator = document.createElement("small");
+    illustrator.textContent = card.illustrator ? `by ${card.illustrator}` : "Pokémon card";
+    slot.append(img, name, illustrator);
+    return slot;
+  });
+  $("albumGrid").replaceChildren(...slots);
+  $("albumPrev").disabled = albumPage === 0;
+  $("albumNext").disabled = albumPage >= pageCount - 1;
 }
 
 $("player").value = load("player", "");
@@ -455,7 +493,19 @@ $("peek").onclick = () => {
   $("img").style.filter = "";
 };
 $("mute").onclick = () => { sound = !sound; $("mute").textContent = sound ? "🔊" : "🔇"; };
-$("show").onclick = () => { $("album").hidden = !$("album").hidden; };
+$("show").setAttribute("aria-controls", "album");
+$("show").setAttribute("aria-expanded", "false");
+$("show").onclick = () => {
+  $("album").hidden = !$("album").hidden;
+  $("show").setAttribute("aria-expanded", String(!$("album").hidden));
+  if (!$("album").hidden) drawAlbum();
+};
+$("albumPrev").onclick = () => {
+  if (albumPage > 0) { albumPage--; drawAlbum(); }
+};
+$("albumNext").onclick = () => {
+  if (albumPage < Math.ceil(album.length / ALBUM_PAGE_SIZE) - 1) { albumPage++; drawAlbum(); }
+};
 $("copy").onclick = async () => {
   try {
     await navigator.clipboard.writeText("Pokémon Card Quiz\n" + $("summary").textContent);
