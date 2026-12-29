@@ -49,13 +49,13 @@ button:disabled{opacity:.45;cursor:default}
 <li>Pick question types and an era, then a mode. You have 10 seconds per question.</li>
 <li>Infinite: no lives, press End game to see your score. Challenge: 3 lives; a wrong answer or time-out costs 1.</li>
 <li>Correct answers earn 3 points in the first 3.3 seconds, 2 in the first 6.7 seconds, or 1 after that, multiplied by your combo (up to x5).</li>
-<li>Helpers, 3 each per game: 50:50, Skip, Reveal (Mystery picture only).</li>
+<li>Helpers, 3 each per game: 50:50, Skip (shows the answer), Reveal (Mystery picture only).</li>
 </ul></details>
 <details class="rules"><summary>กติกา (ภาษาไทย)</summary><ul>
 <li>เลือกประเภทคำถามและยุคการ์ด แล้วเลือกโหมด มีเวลาตอบข้อละ 10 วินาที</li>
 <li>Infinite: ไม่จำกัดชีวิต กด End game เพื่อดูคะแนน / Challenge: มี 3 ชีวิต ตอบผิดหรือหมดเวลาเสีย 1 ชีวิต</li>
 <li>ตอบถูกได้ 3 แต้มถ้าตอบใน 3.3 วินาทีแรก, 2 แต้มใน 6.7 วินาทีแรก หรือ 1 แต้มหลังจากนั้น คูณคอมโบสูงสุด x5</li>
-<li>ตัวช่วยอย่างละ 3 ครั้งต่อเกม: 50:50, Skip (ข้ามข้อ), Reveal (เปิดภาพ เฉพาะภาพปริศนา)</li>
+<li>ตัวช่วยอย่างละ 3 ครั้งต่อเกม: 50:50, Skip (ข้ามข้อพร้อมดูเฉลย), Reveal (เปิดภาพ เฉพาะภาพปริศนา)</li>
 </ul></details>
 <label>Player name<br><input id="player" type="text" maxlength="16" placeholder="Trainer" autocomplete="off"></label>
 <b>Questions</b>
@@ -119,6 +119,7 @@ let mode, types, round = 0, lives, score, hits, asked, combo, streak, peak, help
 let apiUnavailable = false;
 let questionStartedAt = 0;
 let homeBoardRequest = 0;
+let activeCard = null;
 
 const inlineCard = (id, name, illustrator, color, emoji) => ({
   id, name, illustrator, category: "Pokemon",
@@ -195,7 +196,7 @@ function count() { $("show").textContent = `Collection (${album.length})`; }
 
 async function play() {
   const my = ++round, type = pick(types), key = type === "illustrator" ? "illustrator" : "name";
-  stop(); status(); helpers(false);
+  stop(); status(); helpers(false); activeCard = null;
   $("choices").textContent = "";
   $("next").disabled = true;
   $("next").textContent = "Next ▶";
@@ -239,6 +240,7 @@ async function play() {
     $("img").onerror = () => { if (my === round) play(); };
     $("img").onload = () => {
       if (my !== round) return;
+      activeCard = card;
       $("img").style.visibility = "";
       $("msg").textContent = key === "name" ? "What is this card?" : "Who drew this card?";
       questionStartedAt = Date.now();
@@ -303,6 +305,24 @@ function answered(button, card) {
     album.push({ id: card.id, name: card.name, image: card.image });
     save("album", album); count(); drawAlbum();
   }
+}
+
+function skipQuestion() {
+  if (!help.skip || !activeCard) return;
+  help.skip--;
+  stop();
+  for (const button of $("choices").children) {
+    button.disabled = true;
+    button.style.visibility = "";
+    if (button.dataset.ok) button.className = "ok";
+  }
+  $("img").style.filter = "";
+  $("frame").className = "";
+  $("msg").textContent = `Skipped — answer:\n${activeCard.name} by ${activeCard.illustrator}`;
+  helpers(false);
+  $("next").disabled = false;
+  if (mode === "ch" && !lives) $("next").textContent = "See results";
+  activeCard = null;
 }
 
 function start(m) {
@@ -418,10 +438,7 @@ $("half").onclick = () => {
   help.half--; helpers($("choices").children.length > 0);
   shuffle([...$("choices").querySelectorAll("button:not([data-ok])")]).slice(0, 2).forEach(b => { b.style.visibility = "hidden"; });
 };
-$("skip").onclick = () => {
-  if (!help.skip) return;
-  help.skip--; play();
-};
+$("skip").onclick = skipQuestion;
 $("peek").onclick = () => {
   help.peek--;
   timers.forEach(clearTimeout);
