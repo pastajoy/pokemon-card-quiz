@@ -58,14 +58,14 @@ dialog.binder-dialog::backdrop{background:rgba(16,8,7,.72);backdrop-filter:blur(
 <details class="rules"><summary>How to play (English)</summary><ul>
 <li>Pick question types and an era, then a mode. You have 10 seconds per question.</li>
 <li>Infinite: no lives, press End game to see your score. Challenge: 3 lives; a wrong answer or time-out costs 1.</li>
-<li>Correct answers earn 3 points in the first 3.3 seconds, 2 in the first 6.7 seconds, or 1 after that, multiplied by your combo (up to x5).</li>
+<li>Base score: Card name 1, Illustrator 2, Mystery picture 3. Correct points = base × speed multiplier (3× in the first 3.3s, 2× in the first 6.7s, otherwise 1×) × combo (up to x5).</li>
 <li>Every 5 consecutive correct answers also earns a +5 point combo bonus.</li>
 <li>Helpers, 3 each per game: 50:50, Skip (shows the answer), Reveal (Mystery picture only).</li>
 </ul></details>
 <details class="rules"><summary>กติกา (ภาษาไทย)</summary><ul>
 <li>เลือกประเภทคำถามและยุคการ์ด แล้วเลือกโหมด มีเวลาตอบข้อละ 10 วินาที</li>
 <li>Infinite: ไม่จำกัดชีวิต กด End game เพื่อดูคะแนน / Challenge: มี 3 ชีวิต ตอบผิดหรือหมดเวลาเสีย 1 ชีวิต</li>
-<li>ตอบถูกได้ 3 แต้มถ้าตอบใน 3.3 วินาทีแรก, 2 แต้มใน 6.7 วินาทีแรก หรือ 1 แต้มหลังจากนั้น คูณคอมโบสูงสุด x5</li>
+<li>คะแนนฐาน: ทายชื่อการ์ด 1, นักวาด 2, Mystery 3 แต้ม จากนั้นคูณตัวคูณความเร็ว (3× ใน 3.3 วินาทีแรก, 2× ใน 6.7 วินาทีแรก, หลังจากนั้น 1×) และคอมโบสูงสุด x5</li>
 <li>ตอบถูกติดต่อกันครบทุก 5 ข้อ รับโบนัสคอมโบเพิ่ม 5 แต้ม</li>
 <li>ตัวช่วยอย่างละ 3 ครั้งต่อเกม: 50:50, Skip (ข้ามข้อพร้อมดูเฉลย), Reveal (เปิดภาพ เฉพาะภาพปริศนา)</li>
 </ul></details>
@@ -257,7 +257,7 @@ async function play() {
       b.textContent = text;
       b.disabled = true;
       if (text === answer) b.dataset.ok = 1;
-      b.onclick = () => answered(b, card);
+      b.onclick = () => answered(b, card, type);
       $("choices").append(b);
     }
     $("img").onerror = () => { if (my === round) play(); };
@@ -277,7 +277,7 @@ async function play() {
       tick = setInterval(() => {
         const left = end - Date.now();
         $("bar").style.width = Math.max(0, left / 100) + "%";
-        if (left <= 0) answered(null, card);
+        if (left <= 0) answered(null, card, type);
       }, 100);
     };
     if (type === "puzzle") $("img").style.filter = "blur(18px)";
@@ -290,13 +290,19 @@ async function play() {
   }
 }
 
-function speedPoints(elapsed) {
+function questionBaseScore(type) {
+  if (type === "puzzle") return 3;
+  if (type === "illustrator") return 2;
+  return 1;
+}
+
+function speedMultiplier(elapsed) {
   if (elapsed <= 3333) return 3;
   if (elapsed <= 6666) return 2;
   return 1;
 }
 
-function answered(button, card) {
+function answered(button, card, type) {
   stop();
   if (button && Date.now() - questionStartedAt >= 10000) button = null;
   const elapsed = Math.min(Math.max(0, Date.now() - questionStartedAt), 10000);
@@ -306,10 +312,11 @@ function answered(button, card) {
   combo = right ? combo + 1 : 0;
   streak = combo;
   peak = Math.max(peak, streak);
-  const basePoints = right ? speedPoints(elapsed) : 0;
+  const basePoints = right ? questionBaseScore(type) : 0;
+  const speed = right ? speedMultiplier(elapsed) : 0;
   const multiplier = Math.min(combo, 5);
   const comboBonus = right && combo % 5 === 0 ? 5 : 0;
-  const earned = basePoints * multiplier + comboBonus;
+  const earned = basePoints * speed * multiplier + comboBonus;
   if (right) { hits++; score += earned; comboBonusTotal += comboBonus; }
   else if (mode === "ch") lives--;
   for (const b of $("choices").children) {
@@ -320,7 +327,7 @@ function answered(button, card) {
   if (button && !right) button.className = "no";
   $("img").style.filter = "";
   $("frame").className = "";
-  $("msg").textContent = `${right ? `Correct! +${earned} (${basePoints} × x${multiplier}${comboBonus ? ` + ${comboBonus} combo bonus` : ""})` : button ? "Not quite." : "Time’s up!"}\n${card.name} by ${card.illustrator}`;
+  $("msg").textContent = `${right ? `Correct! +${earned} (${basePoints} base × ${speed} speed × x${multiplier}${comboBonus ? ` + ${comboBonus} combo bonus` : ""})` : button ? "Not quite." : "Time’s up!"}\n${card.name} by ${card.illustrator}`;
   helpers(false);
   status();
   $("next").disabled = false;
