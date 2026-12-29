@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pokémon Card Quiz</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap">
+<style>
+:root{--bg:#f1e6e3;--fg:#33201f;--box:#fffaf7;--line:#9b4a47;--ok:#1f7a4d;--no:#b3263a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#211817;--fg:#f3e7e4;--box:#32231f;--line:#c9827d;--ok:#5bd398;--no:#ff8c9b;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 'DotGothic16',system-ui,sans-serif}
+main{max-width:420px;margin:auto;padding:12px;text-align:center}
+h1{font-size:1.5rem;margin:6px 0}
+[hidden]{display:none!important}
+button,select{font:inherit;color:var(--fg);background:var(--box);border:2px solid var(--line);border-radius:10px;padding:8px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+#player{font:inherit;width:100%;box-sizing:border-box;padding:8px;color:var(--fg);background:var(--bg);border:2px solid var(--line);border-radius:10px}
+.wide{display:block;width:100%;margin-top:10px}
+.row{display:flex;gap:8px;justify-content:center;margin-top:8px}.row>button{flex:1;font-size:.9rem}
+.panel{background:var(--box);border:4px double var(--line);border-radius:12px;padding:14px;margin:10px 0}
+.panel label{display:block;padding:4px;text-align:left}
+.go{background:#e4c77a;color:#33201f;border:3px solid #33201f;font-weight:700}
+.device{background:#9b3d3d;border:4px solid #33201f;border-radius:30px 30px 14px 14px;padding:12px}
+.screen{background:#dbe5cf;color:#24301f;border:6px solid #33201f;border-radius:8px;padding:8px}
+.device.hit{animation:hit .4s}@keyframes hit{50%{filter:brightness(1.7)}}
+#bar{height:8px;background:#b3263a;width:0;margin-bottom:6px}
+#frame{width:230px;aspect-ratio:63/88;margin:auto;overflow:hidden}
+#frame img{width:100%;height:100%;object-fit:contain}
+#frame.crop img{clip-path:inset(13% 0 48.5% 0);transform:translateY(17.8%)}
+#msg{height:4.2em;overflow:auto;margin:6px 0 0;white-space:pre-line;font-weight:700}
+#choices{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:66px;gap:8px;height:140px;margin-top:8px}
+#choices button{font-size:.9rem;overflow:auto;overflow-wrap:anywhere;padding:4px}
+#choices .ok{border-color:var(--ok);color:var(--ok);font-weight:700;opacity:1}
+#choices .no{border-color:var(--no);color:var(--no);opacity:1}
+.rules{text-align:left;margin:6px 0}.rules ul{padding-left:18px}
+#summary{white-space:pre-line;font-size:1.15rem}
+#album{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}#album img{width:100%}
+</style>
+</head>
+<body>
+<main>
+<h1>Pokémon Card Quiz</h1>
+<div class="row"><button id="mute" aria-label="Sound on or off">🔊</button><button id="show"></button></div>
+
+<div id="setup" class="panel">
+<p><small>Unofficial non-profit fan game. Pokémon and card images belong to their owners. Card data: TCGdex.<br>
+แฟนเกมไม่เป็นทางการ ไม่แสวงผลกำไร ลิขสิทธิ์โปเกมอนและภาพการ์ดเป็นของเจ้าของ</small></p>
+<details class="rules"><summary>How to play (English)</summary><ul>
+<li>Pick question types and an era, then a mode. You have 10 seconds per question.</li>
+<li>Infinite: no lives, press End game to see your score. Challenge: 3 lives; a wrong answer or time-out costs 1.</li>
+<li>Correct = 1 point × combo (up to x5). Mystery picture gives 3, 2 or 1 points: faster is better.</li>
+<li>Helpers, 3 each per game: 50:50, Skip, Reveal (Mystery picture only).</li>
+</ul></details>
+<details class="rules"><summary>กติกา (ภาษาไทย)</summary><ul>
+<li>เลือกประเภทคำถามและยุคการ์ด แล้วเลือกโหมด มีเวลาตอบข้อละ 10 วินาที</li>
+<li>Infinite: ไม่จำกัดชีวิต กด End game เพื่อดูคะแนน / Challenge: มี 3 ชีวิต ตอบผิดหรือหมดเวลาเสีย 1 ชีวิต</li>
+<li>ตอบถูกได้ 1 แต้ม คูณคอมโบ (สูงสุด x5) ภาพปริศนาได้ 3, 2 หรือ 1 แต้ม ยิ่งเร็วยิ่งได้มาก</li>
+<li>ตัวช่วยอย่างละ 3 ครั้งต่อเกม: 50:50, Skip (ข้ามข้อ), Reveal (เปิดภาพ เฉพาะภาพปริศนา)</li>
+</ul></details>
+<label>Player name<br><input id="player" type="text" maxlength="16" placeholder="Trainer" autocomplete="off"></label>
+<b>Questions</b>
+<label><input type="checkbox" value="name" checked> Card name</label>
+<label><input type="checkbox" value="illustrator" checked> Illustrator</label>
+<label><input type="checkbox" value="puzzle" checked> Mystery picture</label>
+<label>Era <select id="era"><option value="">All eras</option><option value="base,gym,neo,ecard">Classic</option><option value="ex,dp,pl,hgss">Gen 3–4</option><option value="bw,xy">Gen 5–6</option><option value="sm,swsh">Gen 7–8</option><option value="sv">Gen 9</option></select></label>
+<button id="inf" class="wide go">♾️ Infinite Mode<br><small>No lives · 10s per question</small></button>
+<button id="ch" class="wide go">❤️ Challenge Mode<br><small>3 lives · 10s per question</small></button>
+</div>
+
+<div id="game" hidden>
+<p id="status"></p>
+<div class="device" id="device"><div class="screen">
+<div id="bar"></div>
+<div id="frame"><img id="img" alt="Mystery card art"></div>
+<p id="msg" aria-live="polite"></p>
+</div></div>
+<div id="choices"></div>
+<button id="next" class="wide go">Next ▶</button>
+<div class="row"><button id="half"></button><button id="skip"></button><button id="peek"></button></div>
+<button id="end" class="wide">End game</button>
+</div>
+
+<div id="result" class="panel" hidden>
+<h2 id="title"></h2>
+<p id="summary"></p>
+<div id="board"></div>
+<button id="copy" class="wide"></button>
+<button id="again" class="wide go">Play again</button>
+</div>
+<div id="album" hidden></div>
+</main>
+<script>
+// Optional: add a Supabase publishable key only. Never use a secret key here.
+const SB_URL = "";
+const SB_KEY = "";
+const API = "https://api.tcgdex.net/v2/en";
+const $ = id => document.getElementById(id);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const json = async path => {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    const r = await fetch(API + path, { cache: "no-store", signal: controller.signal });
+    clearTimeout(timeout);
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  } catch (e) {
+    apiUnavailable = true;
+    throw e;
+  }
+};
+let album = load("album", []).filter(a => a && a.id && a.image), sound = true, audio;
+let mode, types, round = 0, lives, score, hits, asked, combo, streak, peak, help, timers = [], tick;
+let apiUnavailable = false;
+
+const inlineCard = (id, name, illustrator, color, emoji) => ({
+  id, name, illustrator, category: "Pokemon",
+  image: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="630" height="880" viewBox="0 0 630 880">
+      <rect width="630" height="880" rx="28" fill="#f7ca52" stroke="#33201f" stroke-width="18"/>
+      <rect x="44" y="44" width="542" height="792" rx="18" fill="${color}" stroke="#fff" stroke-width="8"/>
+      <circle cx="315" cy="355" r="210" fill="#fff" fill-opacity=".38"/>
+      <text x="315" y="420" text-anchor="middle" font-size="210">${emoji}</text>
+      <text x="315" y="670" text-anchor="middle" font-family="sans-serif" font-size="58" font-weight="700" fill="#33201f">${name}</text>
+      <text x="315" y="758" text-anchor="middle" font-family="sans-serif" font-size="30" fill="#33201f">${illustrator}</text>
+    </svg>`
+  )
+});
+
+const fallbackCards = [
+  inlineCard("fallback-pikachu", "Pikachu", "Ken Sugimori", "#ffe16b", "⚡"),
+  inlineCard("fallback-charizard", "Charizard", "Mitsuhiro Arita", "#ef8a54", "🔥"),
+  inlineCard("fallback-blastoise", "Blastoise", "Ken Sugimori", "#74b9dc", "💧"),
+  inlineCard("fallback-venusaur", "Venusaur", "Kagemaru Himeno", "#86c56a", "🌿"),
+  inlineCard("fallback-jolteon", "Jolteon", "Atsuko Nishida", "#f7d77a", "⚡"),
+  inlineCard("fallback-snorlax", "Snorlax", "Ken Sugimori", "#91a79c", "Z"),
+  inlineCard("fallback-gengar", "Gengar", "Mitsuhiro Arita", "#a58bd8", "👻"),
+  inlineCard("fallback-eevee", "Eevee", "Saya Tsuruta", "#d8b07b", "♦")
+];
+
+function cardImage(card, size) {
+  return card.image.startsWith("data:image/") ? card.image : card.image + "/" + size + ".webp";
+}
+
+async function getCard() {
+  if (apiUnavailable) return pick(fallbackCards);
+  for (let i = 0; i < 25; i++) {
+    if (apiUnavailable) break;
+    let c;
+    try {
+      if ($("era").value) {
+        const series = await json("/series/" + pick($("era").value.split(",")));
+        const setRefs = series.sets || [];
+        if (!setRefs.length) continue;
+        const set = await json("/sets/" + (typeof setRefs[Math.floor(Math.random() * setRefs.length)] === "object"
+          ? setRefs[Math.floor(Math.random() * setRefs.length)].id
+          : setRefs[Math.floor(Math.random() * setRefs.length)]));
+        const list = (set.cards || []).filter(x => x.image);
+        if (!list.length) continue;
+        c = await json("/cards/" + pick(list).id);
+      } else c = await json("/random/card");
+    } catch (e) {
+      continue;
+    }
+    if (c?.image && c?.illustrator && c.category === "Pokemon") return c;
+  }
+  return pick(fallbackCards);
+}
+
+function stop() {
+  clearInterval(tick);
+  timers.forEach(clearTimeout);
+  timers = [];
+  $("bar").style.width = "0";
+}
+function screen(name) { for (const id of ["setup", "game", "result"]) $(id).hidden = id !== name; }
+function helpers(on, type) {
+  for (const k of ["half", "skip", "peek"]) $(k).disabled = !on || !help[k] || (k === "peek" && type !== "puzzle");
+  $("half").textContent = `50:50 (${help.half})`;
+  $("skip").textContent = `Skip (${help.skip})`;
+  $("peek").textContent = `Reveal (${help.peek})`;
+}
+function status() {
+  const life = mode === "ch" ? "❤️".repeat(lives) || "💔" : "♾️";
+  $("status").textContent = `${life}  Score ${score}  Combo x${combo}`;
+}
+function count() { $("show").textContent = `Collection (${album.length})`; }
+
+async function play() {
+  const my = ++round, type = pick(types), key = type === "illustrator" ? "illustrator" : "name";
+  let worth = 1;
+  stop(); status(); helpers(false);
+  $("choices").textContent = "";
+  $("next").disabled = true;
+  $("next").textContent = "Next ▶";
+  $("img").style.visibility = "hidden";
+  $("img").removeAttribute("src");
+  $("img").style.filter = "";
+  $("frame").className = "crop";
+  $("msg").textContent = "Drawing a card…";
+  try {
+    const card = await getCard();
+    const answer = card[key];
+    const options = new Set([answer]);
+
+    if (key === "illustrator") {
+      try {
+        const names = (await json("/illustrators")).map(x => typeof x === "string" ? x : (x.name || x.id)).filter(Boolean);
+        for (const name of shuffle(names)) {
+          if (name && name !== answer) options.add(name);
+          if (options.size === 4) break;
+        }
+      } catch (e) {}
+    } else {
+      for (let i = 0; i < 20 && options.size < 4; i++) {
+        try { options.add((await getCard()).name); } catch (e) {}
+      }
+    }
+    while (options.size < 4) options.add(answer);
+    if (my !== round) return;
+
+    for (const text of shuffle([...options])) {
+      const b = document.createElement("button");
+      b.textContent = text;
+      if (text === answer) b.dataset.ok = 1;
+      b.onclick = () => answered(b, card, worth);
+      $("choices").append(b);
+    }
+    $("img").onerror = () => { if (my === round) play(); };
+    $("img").onload = () => {
+      if (my !== round) return;
+      $("img").style.visibility = "";
+      $("msg").textContent = key === "name" ? "What is this card?" : "Who drew this card?";
+      helpers(true, type);
+      if (type === "puzzle") {
+        worth = 3;
+        timers.push(setTimeout(() => { if (my === round) { $("img").style.filter = "blur(9px)"; worth = 2; } }, 3000));
+        timers.push(setTimeout(() => { if (my === round) { $("img").style.filter = "blur(3px)"; worth = 1; } }, 6000));
+      }
+      const end = Date.now() + 10000;
+      tick = setInterval(() => {
+        const left = end - Date.now();
+        $("bar").style.width = Math.max(0, left / 100) + "%";
+        if (left <= 0) answered(null, card, 0);
+      }, 100);
+    };
+    if (type === "puzzle") $("img").style.filter = "blur(18px)";
+    $("img").src = cardImage(card, "high");
+  } catch (e) {
+    if (my !== round) return;
+    $("msg").textContent = "Couldn’t load a card. Check your internet and try again.";
+    $("next").disabled = false;
+    $("next").textContent = "Try again";
+  }
+}
+
+function answered(button, card, worth) {
+  stop();
+  const right = !!button?.dataset.ok;
+  asked++;
+  combo = right ? combo + 1 : 0;
+  streak = combo;
+  peak = Math.max(peak, streak);
+  if (right) { hits++; score += worth * Math.min(combo, 5); }
+  else if (mode === "ch") lives--;
+  for (const b of $("choices").children) {
+    b.disabled = true;
+    b.style.visibility = "";
+    if (b.dataset.ok) b.className = "ok";
+  }
+  if (button && !right) button.className = "no";
+  $("img").style.filter = "";
+  $("frame").className = "";
+  $("msg").textContent = `${right ? "Correct!" : button ? "Not quite." : "Time’s up!"}\n${card.name} by ${card.illustrator}`;
+  helpers(false);
+  status();
+  $("next").disabled = false;
+  if (mode === "ch" && !lives) $("next").textContent = "See results";
+  beep(right ? [523, 659, 1047] : [220, 147]);
+  $("device").classList.remove("hit"); void $("device").offsetWidth; $("device").classList.add("hit");
+  if (right && !album.some(a => a.id === card.id)) {
+    album.push({ id: card.id, name: card.name, image: card.image });
+    save("album", album); count(); drawAlbum();
+  }
+}
+
+function start(m) {
+  types = [...document.querySelectorAll("#setup input:checked")].map(x => x.value);
+  if (!types.length) return;
+  mode = m; lives = 3; score = hits = asked = combo = streak = peak = 0;
+  help = { half: 3, skip: 3, peek: 3 };
+  $("end").hidden = m === "ch";
+  screen("game"); play();
+}
+function finish() {
+  round++; stop();
+  const key = "best-" + mode, best = Math.max(score, load(key, 0));
+  save(key, best);
+  $("title").textContent = mode === "ch" ? "GAME OVER" : "RESULT";
+  $("summary").textContent = `Player: ${$("player").value.trim() || "Trainer"}\n${mode === "ch" ? "Challenge" : "Infinite"} Mode\nScore ${score}\nCorrect ${hits} / ${asked}\nBest streak ${peak}\nHigh score ${best}\n${new Date().toLocaleDateString("en-GB")}`;
+  $("copy").textContent = "Copy result";
+  screen("result");
+  leaderboard($("player").value.trim() || "Trainer", score);
+}
+async function leaderboard(name, points) {
+  const box = $("board"), run = round;
+  box.textContent = "";
+  if (mode !== "ch") return;
+  if (!SB_URL || !SB_KEY) { box.textContent = "🏆 Leaderboard: coming soon"; return; }
+  box.textContent = "Loading leaderboard…";
+  const url = SB_URL + "/rest/v1/scores", headers = { apikey: SB_KEY, "Content-Type": "application/json" };
+  try {
+    if (points > 0) {
+      const sent = await fetch(url, { method: "POST", headers, body: JSON.stringify({ name, score: points }) });
+      if (!sent.ok) throw new Error(sent.status);
+    }
+    const res = await fetch(url + "?select=name,score&order=score.desc,created_at.asc&limit=10", { headers });
+    if (!res.ok) throw new Error(res.status);
+    const rows = await res.json();
+    if (run !== round) return;
+    const title = document.createElement("b"), list = document.createElement("ol");
+    title.textContent = "TOP 10";
+    list.style.textAlign = "left";
+    for (const r of rows) {
+      const li = document.createElement("li");
+      li.textContent = `${r.name}  ${r.score}`;
+      list.append(li);
+    }
+    box.replaceChildren(title, list);
+  } catch (e) {
+    if (run === round) box.textContent = "Leaderboard unavailable.";
+  }
+}
+function beep(notes) {
+  if (!sound) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+    notes.forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.09;
+      o.type = "square"; o.frequency.value = f; g.gain.value = 0.05;
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.08);
+    });
+  } catch (e) {}
+}
+function drawAlbum() {
+  $("album").replaceChildren(...album.map(a => {
+    const img = new Image();
+    img.loading = "lazy"; img.src = cardImage(a, "low"); img.alt = img.title = a.name;
+    return img;
+  }));
+}
+
+$("player").value = load("player", "");
+$("player").oninput = () => save("player", $("player").value);
+$("inf").onclick = () => start("inf");
+$("ch").onclick = () => start("ch");
+$("next").onclick = () => { if (mode === "ch" && !lives) finish(); else play(); };
+$("end").onclick = finish;
+$("again").onclick = () => screen("setup");
+$("half").onclick = () => {
+  help.half--; helpers($("choices").children.length > 0);
+  shuffle([...$("choices").querySelectorAll("button:not([data-ok])")]).slice(0, 2).forEach(b => { b.style.visibility = "hidden"; });
+};
+$("skip").onclick = () => {
+  if (!help.skip) return;
+  help.skip--; play();
+};
+$("peek").onclick = () => {
+  help.peek--;
+  timers.forEach(clearTimeout);
+  timers = [];
+  helpers(true, "puzzle");
+  $("img").style.filter = "";
+};
+$("mute").onclick = () => { sound = !sound; $("mute").textContent = sound ? "🔊" : "🔇"; };
+$("show").onclick = () => { $("album").hidden = !$("album").hidden; };
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText("Pokémon Card Quiz\n" + $("summary").textContent);
+    $("copy").textContent = "Copied";
+  } catch (e) { $("copy").textContent = "Copy failed, take a screenshot"; }
+};
+count(); drawAlbum();
+</script>
+</body>
+</html>
