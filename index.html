@@ -34,7 +34,9 @@ button:disabled{opacity:.45;cursor:default}
 #choices .no{border-color:var(--no);color:var(--no);opacity:1}
 .rules{text-align:left;margin:6px 0}.rules ul{padding-left:18px}
 #summary{white-space:pre-line;font-size:1.15rem}
-#album{margin-top:10px;padding:12px;background:#8b4239;border:6px solid #33201f;border-radius:18px;color:#fffaf7}
+dialog.binder-dialog{width:min(420px,calc(100% - 32px));max-width:420px;max-height:calc(100dvh - 32px);overflow:auto;padding:0;border:0;background:transparent;color:var(--fg)}
+dialog.binder-dialog::backdrop{background:rgba(16,8,7,.72);backdrop-filter:blur(2px)}
+#album{margin:0;padding:12px;background:#8b4239;border:6px solid #33201f;border-radius:18px;color:#fffaf7}
 .binder-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
 .binder-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .binder-slot{min-width:0;min-height:175px;padding:5px;background:#6f332f;border:2px solid #d5ab72;border-radius:8px;display:flex;flex-direction:column;justify-content:space-between}
@@ -99,11 +101,14 @@ button:disabled{opacity:.45;cursor:default}
 <button id="copy" class="wide"></button>
 <button id="again" class="wide go">Play again</button>
 </div>
-<div id="album" class="binder" hidden aria-label="Personal card binder">
-<div class="binder-heading"><strong>My Card Binder</strong><span id="albumCount"></span></div>
+<dialog id="albumDialog" class="binder-dialog" aria-labelledby="binderTitle">
+<div id="album" class="binder">
+<div class="binder-heading"><strong id="binderTitle">My Card Binder</strong><span id="albumCount"></span></div>
 <div id="albumGrid" class="binder-grid"></div>
 <div class="row"><button id="albumPrev" type="button">◀ Prev</button><span id="albumPage"></span><button id="albumNext" type="button">Next ▶</button></div>
+<div class="row"><button id="albumReset" type="button">Reset binder</button><button id="albumClose" type="button">Close</button></div>
 </div>
+</dialog>
 </main>
 <script>
 // Optional: add a Supabase publishable key only. Never use a secret key here.
@@ -473,6 +478,7 @@ function drawAlbum() {
   $("albumGrid").replaceChildren(...slots);
   $("albumPrev").disabled = albumPage === 0;
   $("albumNext").disabled = albumPage >= pageCount - 1;
+  $("albumReset").disabled = album.length === 0;
 }
 
 async function fillMissingIllustrators() {
@@ -526,9 +532,24 @@ $("mute").onclick = () => { sound = !sound; $("mute").textContent = sound ? "�
 $("show").setAttribute("aria-controls", "album");
 $("show").setAttribute("aria-expanded", "false");
 $("show").onclick = () => {
-  $("album").hidden = !$("album").hidden;
-  $("show").setAttribute("aria-expanded", String(!$("album").hidden));
-  if (!$("album").hidden) drawAlbum();
+  if ($("albumDialog").open) return;
+  $("albumDialog").showModal();
+  $("show").setAttribute("aria-expanded", "true");
+  drawAlbum();
+};
+$("albumDialog").addEventListener("close", () => $("show").setAttribute("aria-expanded", "false"));
+$("albumDialog").addEventListener("click", event => {
+  if (event.target === $("albumDialog")) $("albumDialog").close();
+});
+$("albumClose").onclick = () => $("albumDialog").close();
+$("albumReset").onclick = () => {
+  if (!album.length || !window.confirm("Reset your binder? All collected cards saved in this browser will be deleted. This cannot be undone.")) return;
+  album = [];
+  albumPage = 0;
+  illustratorLookupFailed = false;
+  save("album", album);
+  count();
+  drawAlbum();
 };
 $("albumPrev").onclick = () => {
   if (albumPage > 0) { albumPage--; drawAlbum(); }
