@@ -16,3 +16,5 @@ rankings.
 The table is public-readable and accepts name/score submissions from anyone.
 Row Level Security and column grants prevent writing the generated ID or
 timestamp, but they cannot prove that a submitted score was earned fairly.
+The home-screen leaderboard button only reads the top scores; finishing a
+Challenge Mode run submits that run's score before refreshing the list.

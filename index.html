@@ -65,6 +65,8 @@ button:disabled{opacity:.45;cursor:default}
 <label>Era <select id="era"><option value="">All eras</option><option value="base,gym,neo,ecard">Classic</option><option value="ex,dp,pl,hgss">Gen 3–4</option><option value="bw,xy">Gen 5–6</option><option value="sm,swsh">Gen 7–8</option><option value="sv">Gen 9</option></select></label>
 <button id="inf" class="wide go">♾️ Infinite Mode<br><small>No lives · 10s per question</small></button>
 <button id="ch" class="wide go">❤️ Challenge Mode<br><small>3 lives · 10s per question</small></button>
+<button id="homeBoardToggle" class="wide" aria-controls="homeBoard" aria-expanded="false">🏆 View online leaderboard</button>
+<div id="homeBoard" class="panel" hidden aria-live="polite"></div>
 </div>
 
 <div id="game" hidden>
@@ -116,6 +118,7 @@ let album = load("album", []).filter(a => a && a.id && a.image), sound = true, a
 let mode, types, round = 0, lives, score, hits, asked, combo, streak, peak, help, timers = [], tick;
 let apiUnavailable = false;
 let questionStartedAt = 0;
+let homeBoardRequest = 0;
 
 const inlineCard = (id, name, illustrator, color, emoji) => ({
   id, name, illustrator, category: "Pokemon",
@@ -320,6 +323,30 @@ function finish() {
   screen("result");
   leaderboard($("player").value.trim() || "Trainer", score);
 }
+async function fetchScores() {
+  const url = SB_URL + "/rest/v1/scores?select=name,score&order=score.desc,created_at.asc&limit=10";
+  const res = await fetch(url, { headers: { apikey: SB_KEY } });
+  if (!res.ok) throw new Error(res.status);
+  return res.json();
+}
+function renderScores(box, rows) {
+  const title = document.createElement("b");
+  title.textContent = "CHALLENGE TOP 10";
+  if (!rows.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "No scores yet.";
+    box.replaceChildren(title, empty);
+    return;
+  }
+  const list = document.createElement("ol");
+  list.style.textAlign = "left";
+  for (const row of rows) {
+    const item = document.createElement("li");
+    item.textContent = `${row.name}  ${row.score}`;
+    list.append(item);
+  }
+  box.replaceChildren(title, list);
+}
 async function leaderboard(name, points) {
   const box = $("board"), run = round;
   box.textContent = "";
@@ -332,21 +359,31 @@ async function leaderboard(name, points) {
       const sent = await fetch(url, { method: "POST", headers, body: JSON.stringify({ name, score: points }) });
       if (!sent.ok) throw new Error(sent.status);
     }
-    const res = await fetch(url + "?select=name,score&order=score.desc,created_at.asc&limit=10", { headers });
-    if (!res.ok) throw new Error(res.status);
-    const rows = await res.json();
+    const rows = await fetchScores();
     if (run !== round) return;
-    const title = document.createElement("b"), list = document.createElement("ol");
-    title.textContent = "TOP 10";
-    list.style.textAlign = "left";
-    for (const r of rows) {
-      const li = document.createElement("li");
-      li.textContent = `${r.name}  ${r.score}`;
-      list.append(li);
-    }
-    box.replaceChildren(title, list);
+    renderScores(box, rows);
   } catch (e) {
     if (run === round) box.textContent = "Leaderboard unavailable.";
+  }
+}
+async function toggleHomeLeaderboard() {
+  const box = $("homeBoard"), button = $("homeBoardToggle");
+  box.hidden = !box.hidden;
+  const opened = !box.hidden;
+  button.setAttribute("aria-expanded", String(opened));
+  button.textContent = opened ? "Hide leaderboard ▲" : "🏆 View online leaderboard";
+  const request = ++homeBoardRequest;
+  if (!opened) return;
+  if (!SB_URL || !SB_KEY) {
+    box.textContent = "Leaderboard not configured yet. See SUPABASE_SETUP.md.";
+    return;
+  }
+  box.textContent = "Loading leaderboard…";
+  try {
+    const rows = await fetchScores();
+    if (request === homeBoardRequest && !box.hidden) renderScores(box, rows);
+  } catch (e) {
+    if (request === homeBoardRequest && !box.hidden) box.textContent = "Leaderboard unavailable.";
   }
 }
 function beep(notes) {
@@ -373,6 +410,7 @@ $("player").value = load("player", "");
 $("player").oninput = () => save("player", $("player").value);
 $("inf").onclick = () => start("inf");
 $("ch").onclick = () => start("ch");
+$("homeBoardToggle").onclick = toggleHomeLeaderboard;
 $("next").onclick = () => { if (mode === "ch" && !lives) finish(); else play(); };
 $("end").onclick = finish;
 $("again").onclick = () => screen("setup");
