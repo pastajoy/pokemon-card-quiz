@@ -158,16 +158,16 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-const json = async path => {
+const json = async (path, timeoutMs = 2500, markApiUnavailable = true) => {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2500);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     const r = await fetch(API + path, { cache: "no-store", signal: controller.signal });
     clearTimeout(timeout);
     if (!r.ok) throw new Error(r.status);
     return r.json();
   } catch (e) {
-    apiUnavailable = true;
+    if (markApiUnavailable) apiUnavailable = true;
     throw e;
   }
 };
@@ -379,6 +379,7 @@ function answered(button, card, type) {
       id: card.id,
       name: card.name,
       illustrator: card.illustrator,
+      setId: card.set?.id,
       setName: card.set?.name,
       releaseDate: card.set?.releaseDate,
       image: card.image
@@ -610,27 +611,44 @@ async function loadZoomSetDetails(card, request) {
   const cachedSetName = card.setName || "";
   const cachedReleaseDate = card.releaseDate || "";
   try {
-    let details;
-    if (cachedSetName && cachedReleaseDate) {
-      details = { set: { name: cachedSetName, releaseDate: cachedReleaseDate } };
-    } else {
-      details = await json("/cards/" + encodeURIComponent(card.id));
-      let set = details.set;
-      const setId = typeof set === "string" ? set : set?.id;
-      if (setId && (!set?.name || !set?.releaseDate)) {
-        set = await json("/sets/" + encodeURIComponent(setId));
-      }
-      details = { set };
+    let set = cachedSetName && cachedReleaseDate
+      ? { name: cachedSetName, releaseDate: cachedReleaseDate }
+      : null;
+    let setId = card.setId || "";
+    if (!setId) {
+      const lastSeparator = card.id.lastIndexOf("-");
+      if (lastSeparator > 0) setId = card.id.slice(0, lastSeparator);
     }
 
-    const set = details.set;
+    if (!set?.releaseDate && setId) {
+      try {
+        set = await json("/sets/" + encodeURIComponent(setId), 10000, false);
+      } catch (e) {}
+    }
+    if (!set?.releaseDate) {
+      const cardDetails = await json("/cards/" + encodeURIComponent(card.id), 10000, false);
+      const cardSet = cardDetails.set;
+      const detailSetId = typeof cardSet === "string" ? cardSet : cardSet?.id;
+      if (detailSetId && !cardSet?.releaseDate) {
+        setId = detailSetId;
+        try {
+          set = await json("/sets/" + encodeURIComponent(detailSetId), 10000, false);
+        } catch (e) {
+          set = cardSet;
+        }
+      } else {
+        set = cardSet;
+      }
+    }
+
     const setName = (typeof set === "object" && set?.name) || cachedSetName;
     const releaseDate = (typeof set === "object" && set?.releaseDate) || cachedReleaseDate;
     if (request !== zoomRequest || !$("cardZoomDialog").open) return;
     $("zoomSetDetails").textContent = setDetailsText(setName, releaseDate);
 
     const savedCard = album.find(item => item.id === card.id);
-    if (savedCard && (setName || releaseDate)) {
+    if (savedCard && (setId || setName || releaseDate)) {
+      if (setId) savedCard.setId = setId;
       if (setName) savedCard.setName = setName;
       if (releaseDate) savedCard.releaseDate = releaseDate;
       save("album", album);
