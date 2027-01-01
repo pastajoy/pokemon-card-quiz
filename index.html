@@ -61,6 +61,8 @@ dialog.card-zoom-dialog::backdrop{background:rgba(24,16,15,.82);backdrop-filter:
 #zoomClose{width:100%;margin-top:12px;background:var(--coral);color:#fffaf0;border-color:#783e3c}
 #album{margin:0;padding:13px;background:#a94c49;border:5px solid #553d38;border-radius:12px;color:#fffaf0;box-shadow:6px 6px 0 rgba(61,38,35,.3)}
 .binder-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.binder-sort{display:flex;align-items:center;gap:7px;margin:0 0 9px;font-size:.78rem;text-align:left}.binder-sort select{min-width:0;flex:1;padding:6px;font-size:.78rem}
+#albumSortStatus{min-height:1.2em;margin:0 0 6px;font-size:.7rem;color:#f4dfbb}
 .binder-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .binder-slot{display:flex;min-width:0;min-height:175px;padding:5px;flex-direction:column;justify-content:space-between;background:#793d3b;border:2px solid #e9cf89;border-radius:5px;box-shadow:2px 2px 0 rgba(61,38,35,.35)}
 button.binder-slot{width:100%;color:inherit;font:inherit;text-align:left;cursor:zoom-in}
@@ -137,6 +139,16 @@ button.binder-slot{width:100%;color:inherit;font:inherit;text-align:left;cursor:
 <dialog id="albumDialog" class="binder-dialog" aria-labelledby="binderTitle">
 <div id="album" class="binder">
 <div class="binder-heading"><strong id="binderTitle">My Card Binder</strong><span id="albumCount"></span></div>
+<label class="binder-sort" for="albumSort">Sort binder
+<select id="albumSort">
+<option value="collected">Recently collected</option>
+<option value="name">Name (A–Z)</option>
+<option value="illustrator">Illustrator (A–Z)</option>
+<option value="release">Set release date (oldest first)</option>
+<option value="pokedex">Pokédex number</option>
+</select>
+</label>
+<p id="albumSortStatus" aria-live="polite"></p>
 <div id="albumGrid" class="binder-grid"></div>
 <div class="row"><button id="albumPrev" type="button">◀ Prev</button><span id="albumPage"></span><button id="albumNext" type="button">Next ▶</button></div>
 <div class="row"><button id="albumReset" type="button">Reset binder</button><button id="albumClose" type="button">Close</button></div>
@@ -181,6 +193,8 @@ let totalResponseMs = 0, comboBonusTotal = 0;
 let homeBoardRequest = 0;
 let activeCard = null;
 let albumPage = 0;
+let albumSort = load("albumSort", "collected");
+let albumSortRequest = 0;
 let illustratorLookupFailed = false;
 let zoomRequest = 0;
 let scoreDecision = "pending";
@@ -386,9 +400,10 @@ function answered(button, card, type) {
       setId: card.set?.id,
       setName: card.set?.name,
       releaseDate: card.set?.releaseDate,
+      dexId: Array.isArray(card.dexId) ? card.dexId : [],
       image: card.image
     });
-    albumPage = Math.floor((album.length - 1) / ALBUM_PAGE_SIZE);
+    albumPage = Math.floor(sortAlbumCards(album, albumSort).findIndex(item => item.id === card.id) / ALBUM_PAGE_SIZE);
     save("album", album); count(); drawAlbum();
   }
 }
@@ -578,12 +593,51 @@ function beep(notes) {
     });
   } catch (e) {}
 }
+function sortAlbumCards(cards, sort) {
+  const sortedAlbum = cards.slice();
+  if (sort === "name") {
+    sortedAlbum.sort((a, b) => (a.name || "").localeCompare(b.name || "") || a.id.localeCompare(b.id));
+  } else if (sort === "illustrator") {
+    sortedAlbum.sort((a, b) => {
+      const illustratorA = (a.illustrator || "").trim();
+      const illustratorB = (b.illustrator || "").trim();
+      return (illustratorA ? 0 : 1) - (illustratorB ? 0 : 1)
+        || illustratorA.localeCompare(illustratorB)
+        || (a.name || "").localeCompare(b.name || "")
+        || a.id.localeCompare(b.id);
+    });
+  } else if (sort === "release") {
+    sortedAlbum.sort((a, b) => {
+      const dateA = String(a.releaseDate || "").replaceAll("/", "-");
+      const dateB = String(b.releaseDate || "").replaceAll("/", "-");
+      return (dateA ? 0 : 1) - (dateB ? 0 : 1)
+        || dateA.localeCompare(dateB)
+        || (a.name || "").localeCompare(b.name || "")
+        || a.id.localeCompare(b.id);
+    });
+  } else if (sort === "pokedex") {
+    const dexNumber = card => Array.isArray(card.dexId)
+      ? card.dexId.filter(Number.isFinite).sort((a, b) => a - b)[0]
+      : undefined;
+    sortedAlbum.sort((a, b) => {
+      const numberA = dexNumber(a), numberB = dexNumber(b);
+      return (numberA === undefined ? 1 : 0) - (numberB === undefined ? 1 : 0)
+        || (numberA ?? Infinity) - (numberB ?? Infinity)
+        || (a.name || "").localeCompare(b.name || "")
+        || a.id.localeCompare(b.id);
+    });
+  }
+  return sortedAlbum;
+}
+
 function drawAlbum() {
+  if (!["collected", "name", "illustrator", "release", "pokedex"].includes(albumSort)) albumSort = "collected";
+  $("albumSort").value = albumSort;
   const pageCount = Math.max(1, Math.ceil(album.length / ALBUM_PAGE_SIZE));
   albumPage = Math.max(0, Math.min(albumPage, pageCount - 1));
   $("albumCount").textContent = `${album.length} ${album.length === 1 ? "card" : "cards"}`;
   $("albumPage").textContent = `Page ${albumPage + 1} / ${pageCount}`;
-  const cards = album.slice(albumPage * ALBUM_PAGE_SIZE, (albumPage + 1) * ALBUM_PAGE_SIZE);
+  const cards = sortAlbumCards(album, albumSort).slice(albumPage * ALBUM_PAGE_SIZE, (albumPage + 1) * ALBUM_PAGE_SIZE);
   const slots = Array.from({ length: ALBUM_PAGE_SIZE }, (_, index) => {
     const card = cards[index];
     const slot = document.createElement(card ? "button" : "div");
@@ -615,6 +669,42 @@ function drawAlbum() {
   $("albumReset").disabled = album.length === 0;
 }
 
+async function fillMissingSortMetadata(sort, request) {
+  const needsMetadata = card => sort === "release"
+    ? !card.releaseDate
+    : !Array.isArray(card.dexId) || !card.dexId.some(Number.isFinite);
+  const missing = album.filter(card => needsMetadata(card) && !card.id.startsWith("fallback-"));
+  let failed = false;
+  for (let index = 0; index < missing.length; index += 4) {
+    await Promise.all(missing.slice(index, index + 4).map(async card => {
+      try {
+        const details = await json("/cards/" + encodeURIComponent(card.id), 10000, false);
+        if (Array.isArray(details.dexId)) card.dexId = details.dexId.filter(Number.isFinite);
+        const cardSet = details.set;
+        const setId = typeof cardSet === "string" ? cardSet : cardSet?.id;
+        if (setId) card.setId = setId;
+        if (cardSet?.name) card.setName = cardSet.name;
+        if (cardSet?.releaseDate) card.releaseDate = cardSet.releaseDate;
+        if (sort === "release" && !card.releaseDate && setId) {
+          const set = await json("/sets/" + encodeURIComponent(setId), 10000, false);
+          if (set.releaseDate) card.releaseDate = set.releaseDate;
+          if (set.name) card.setName = set.name;
+        }
+      } catch (e) {
+        failed = true;
+      }
+    }));
+    if (request !== albumSortRequest) return;
+    save("album", album);
+    drawAlbum();
+  }
+  if (request === albumSortRequest) {
+    $("albumSortStatus").textContent = failed
+      ? "Some details could not load; cards without data appear last."
+      : "";
+  }
+}
+
 function openCardZoom(card) {
   const request = ++zoomRequest;
   const image = $("zoomImage");
@@ -644,6 +734,7 @@ async function loadZoomSetDetails(card, request) {
   const cachedSetName = card.setName || "";
   const cachedReleaseDate = card.releaseDate || "";
   try {
+    let cardDetails = null;
     let set = cachedSetName && cachedReleaseDate
       ? { name: cachedSetName, releaseDate: cachedReleaseDate }
       : null;
@@ -659,7 +750,7 @@ async function loadZoomSetDetails(card, request) {
       } catch (e) {}
     }
     if (!set?.releaseDate) {
-      const cardDetails = await json("/cards/" + encodeURIComponent(card.id), 10000, false);
+      cardDetails = await json("/cards/" + encodeURIComponent(card.id), 10000, false);
       const cardSet = cardDetails.set;
       const detailSetId = typeof cardSet === "string" ? cardSet : cardSet?.id;
       if (detailSetId && !cardSet?.releaseDate) {
@@ -680,10 +771,11 @@ async function loadZoomSetDetails(card, request) {
     $("zoomSetDetails").textContent = setDetailsText(setName, releaseDate);
 
     const savedCard = album.find(item => item.id === card.id);
-    if (savedCard && (setId || setName || releaseDate)) {
+    if (savedCard && (setId || setName || releaseDate || Array.isArray(cardDetails?.dexId))) {
       if (setId) savedCard.setId = setId;
       if (setName) savedCard.setName = setName;
       if (releaseDate) savedCard.releaseDate = releaseDate;
+      if (Array.isArray(cardDetails?.dexId)) savedCard.dexId = cardDetails.dexId.filter(Number.isFinite);
       save("album", album);
     }
   } catch (e) {
@@ -751,12 +843,31 @@ $("show").onclick = () => {
   $("albumDialog").showModal();
   $("show").setAttribute("aria-expanded", "true");
   drawAlbum();
+  if (albumSort === "release" || albumSort === "pokedex") {
+    const request = ++albumSortRequest;
+    $("albumSortStatus").textContent = "Checking card details…";
+    fillMissingSortMetadata(albumSort, request);
+  }
 };
 $("albumDialog").addEventListener("close", () => $("show").setAttribute("aria-expanded", "false"));
 $("albumDialog").addEventListener("click", event => {
   if (event.target === $("albumDialog")) $("albumDialog").close();
 });
 $("albumClose").onclick = () => $("albumDialog").close();
+$("albumSort").value = albumSort;
+$("albumSort").onchange = () => {
+  albumSort = $("albumSort").value;
+  save("albumSort", albumSort);
+  albumPage = 0;
+  const request = ++albumSortRequest;
+  $("albumSortStatus").textContent = albumSort === "release" || albumSort === "pokedex"
+    ? "Checking card details…"
+    : "";
+  drawAlbum();
+  if (albumSort === "release" || albumSort === "pokedex") {
+    fillMissingSortMetadata(albumSort, request);
+  }
+};
 $("zoomClose").onclick = () => $("cardZoomDialog").close();
 $("cardZoomDialog").addEventListener("close", () => { zoomRequest++; });
 $("cardZoomDialog").addEventListener("click", event => {
@@ -766,6 +877,11 @@ $("albumReset").onclick = () => {
   if (!album.length || !window.confirm("Reset your binder? All collected cards saved in this browser will be deleted. This cannot be undone.")) return;
   album = [];
   albumPage = 0;
+  albumSort = "collected";
+  $("albumSort").value = albumSort;
+  save("albumSort", albumSort);
+  $("albumSortStatus").textContent = "";
+  albumSortRequest++;
   illustratorLookupFailed = false;
   save("album", album);
   count();
